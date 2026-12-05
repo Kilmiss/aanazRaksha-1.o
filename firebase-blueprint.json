@@ -1,0 +1,419 @@
+{
+  "entities": {
+    "FarmerProfile": {
+      "title": "FarmerProfile",
+      "description": "Authenticated farmer profile details, payment ID, and storage protection checklist.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "village": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "farmAcres": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "primaryCrop": {
+          "type": "string",
+          "enum": ["wheat", "paddy", "mustard", "maize", "chickpea"]
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "paymentId": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "bankLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "checkedProtectionSteps": {
+          "type": "array",
+          "description": "Up to 10 checked grain protection step IDs."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "name",
+        "phone",
+        "village",
+        "farmAcres",
+        "primaryCrop",
+        "photoUrl",
+        "paymentId",
+        "bankLabel",
+        "checkedProtectionSteps",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SaleRecord": {
+      "title": "SaleRecord",
+      "description": "Grain sale record tracked in the farmer payment ledger.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "crop": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "buyer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "amount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Paid"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "crop", "buyer", "amount", "status", "createdAt", "updatedAt"]
+    },
+    "OnlineTransaction": {
+      "title": "OnlineTransaction",
+      "description": "Online UPI or bank transfer transaction recorded by the farmer.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "counterparty": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "amount": {
+          "type": "number"
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["received", "paid"]
+        },
+        "method": {
+          "type": "string",
+          "enum": ["UPI", "Bank Transfer"]
+        },
+        "referenceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "date": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 30
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "counterparty",
+        "amount",
+        "direction",
+        "method",
+        "referenceId",
+        "date",
+        "createdAt"
+      ]
+    },
+    "ProfileNote": {
+      "title": "ProfileNote",
+      "description": "Personal farmer note for pending billing or desired farm purchases.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["pending_billing", "desired_thing"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "amount": {
+          "type": "number"
+        },
+        "dueOrTarget": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "category", "text", "amount", "dueOrTarget", "done", "createdAt", "updatedAt"]
+    },
+    "StorageBooking": {
+      "title": "StorageBooking",
+      "description": "Warehouse grain storage space reservation made by a farmer.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "facilityId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "facilityName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "bagCount": {
+          "type": "number"
+        },
+        "weightKg": {
+          "type": "number"
+        },
+        "monthlyCost": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Requested", "Cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "facilityId",
+        "facilityName",
+        "bagCount",
+        "weightKg",
+        "monthlyCost",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MandiLock": {
+      "title": "MandiLock",
+      "description": "Locked mandi crop selling rate request made by a farmer.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mandiId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "mandiName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "crop": {
+          "type": "string",
+          "enum": ["wheat", "paddy", "mustard", "maize", "chickpea"]
+        },
+        "pricePerQuintal": {
+          "type": "number"
+        },
+        "priceLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "paymentTerm": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Locked", "Cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "mandiId",
+        "mandiName",
+        "crop",
+        "pricePerQuintal",
+        "priceLabel",
+        "paymentTerm",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TransportBooking": {
+      "title": "TransportBooking",
+      "description": "Tractor or truck farm transport booking made by a farmer.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vehicleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "vehicleName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "distanceKm": {
+          "type": "number"
+        },
+        "ratePerKm": {
+          "type": "number"
+        },
+        "estimatedCost": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Requested", "Cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "vehicleId",
+        "vehicleName",
+        "distanceKm",
+        "ratePerKm",
+        "estimatedCost",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/FarmerProfile" },
+      "description": "Private farmer profile, PII, payment ID, and protection checklist."
+    },
+    "/users/{userId}/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/SaleRecord" },
+      "description": "Farmer grain sales and payment ledger entries."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/OnlineTransaction" },
+      "description": "Farmer online UPI and bank transfer transaction history."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/ProfileNote" },
+      "description": "Farmer pending billing and desired purchase notes."
+    },
+    "/users/{userId}/storageBookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/StorageBooking" },
+      "description": "Farmer warehouse storage space bookings."
+    },
+    "/users/{userId}/mandiLocks/{lockId}": {
+      "schema": { "$ref": "#/entities/MandiLock" },
+      "description": "Farmer locked mandi rate requests."
+    },
+    "/users/{userId}/transportBookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/TransportBooking" },
+      "description": "Farmer tractor and truck transport bookings."
+    }
+  }
+}

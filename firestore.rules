@@ -1,0 +1,363 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidCrop(crop) {
+      return crop is string && crop in ['wheat', 'paddy', 'mustard', 'maize', 'chickpea'];
+    }
+
+    function isValidProtectionSteps(steps) {
+      return steps is list
+        && steps.size() <= 10
+        && (steps.size() == 0 || (steps[0] is string && steps[0].size() >= 1 && steps[0].size() <= 60));
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidFarmerProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'name', 'phone', 'village', 'farmAcres', 'primaryCrop',
+          'photoUrl', 'paymentId', 'bankLabel', 'checkedProtectionSteps',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'name', 'phone', 'village', 'farmAcres', 'primaryCrop',
+          'photoUrl', 'paymentId', 'bankLabel', 'checkedProtectionSteps',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.phone is string && data.phone.size() <= 30
+        && data.village is string && data.village.size() <= 120
+        && data.farmAcres is string && data.farmAcres.size() <= 20
+        && isValidCrop(data.primaryCrop)
+        && data.photoUrl is string && data.photoUrl.size() <= 500
+        && data.paymentId is string && data.paymentId.size() <= 100
+        && data.bankLabel is string && data.bankLabel.size() <= 120
+        && isValidProtectionSteps(data.checkedProtectionSteps)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSaleRecord(data, userId) {
+      return data.keys().hasAll(['ownerId', 'crop', 'buyer', 'amount', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'crop', 'buyer', 'amount', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.crop is string && data.crop.size() >= 1 && data.crop.size() <= 120
+        && data.buyer is string && data.buyer.size() >= 1 && data.buyer.size() <= 140
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && data.status is string && data.status in ['Pending', 'Paid']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOnlineTransaction(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'counterparty', 'amount',
+          'direction', 'method', 'referenceId', 'date', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'counterparty', 'amount',
+          'direction', 'method', 'referenceId', 'date', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.counterparty is string && data.counterparty.size() >= 1 && data.counterparty.size() <= 140
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && data.direction is string && data.direction in ['received', 'paid']
+        && data.method is string && data.method in ['UPI', 'Bank Transfer']
+        && data.referenceId is string && data.referenceId.size() >= 1 && data.referenceId.size() <= 80
+        && data.date is string && data.date.size() >= 4 && data.date.size() <= 30
+        && data.createdAt is timestamp;
+    }
+
+    function isValidProfileNote(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'category', 'text', 'amount', 'dueOrTarget', 'done', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'category', 'text', 'amount', 'dueOrTarget', 'done', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.category is string && data.category in ['pending_billing', 'desired_thing']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 300
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && data.dueOrTarget is string && data.dueOrTarget.size() <= 80
+        && data.done is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStorageBooking(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'facilityId', 'facilityName', 'bagCount',
+          'weightKg', 'monthlyCost', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'facilityId', 'facilityName', 'bagCount',
+          'weightKg', 'monthlyCost', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.facilityId is string && data.facilityId.size() >= 1 && data.facilityId.size() <= 80
+        && data.facilityName is string && data.facilityName.size() >= 1 && data.facilityName.size() <= 140
+        && data.bagCount is number && data.bagCount >= 1 && data.bagCount <= 10000
+        && data.weightKg is number && data.weightKg >= 1 && data.weightKg <= 500000
+        && data.monthlyCost is number && data.monthlyCost >= 1 && data.monthlyCost <= 10000000
+        && data.status is string && data.status in ['Requested', 'Cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMandiLock(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'mandiId', 'mandiName', 'crop', 'pricePerQuintal',
+          'priceLabel', 'paymentTerm', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'mandiId', 'mandiName', 'crop', 'pricePerQuintal',
+          'priceLabel', 'paymentTerm', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.mandiId is string && data.mandiId.size() >= 1 && data.mandiId.size() <= 80
+        && data.mandiName is string && data.mandiName.size() >= 1 && data.mandiName.size() <= 140
+        && isValidCrop(data.crop)
+        && data.pricePerQuintal is number && data.pricePerQuintal >= 1 && data.pricePerQuintal <= 1000000
+        && data.priceLabel is string && data.priceLabel.size() >= 1 && data.priceLabel.size() <= 60
+        && data.paymentTerm is string && data.paymentTerm.size() >= 1 && data.paymentTerm.size() <= 80
+        && data.status is string && data.status in ['Locked', 'Cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransportBooking(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'vehicleId', 'vehicleName', 'distanceKm',
+          'ratePerKm', 'estimatedCost', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'vehicleId', 'vehicleName', 'distanceKm',
+          'ratePerKm', 'estimatedCost', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.vehicleId is string && data.vehicleId.size() >= 1 && data.vehicleId.size() <= 60
+        && data.vehicleName is string && data.vehicleName.size() >= 1 && data.vehicleName.size() <= 100
+        && data.distanceKm is number && data.distanceKm >= 1 && data.distanceKm <= 2000
+        && data.ratePerKm is number && data.ratePerKm >= 1 && data.ratePerKm <= 10000
+        && data.estimatedCost is number && data.estimatedCost >= 1 && data.estimatedCost <= 10000000
+        && data.status is string && data.status in ['Requested', 'Cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidFarmerProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidFarmerProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update personal details & payment ID
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'phone', 'village', 'farmAcres', 'primaryCrop',
+            'photoUrl', 'paymentId', 'bankLabel', 'updatedAt'
+          ]) ||
+          // Action: Update grain protection checklist
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'checkedProtectionSteps', 'updatedAt'
+          ])
+        );
+      allow delete: if false;
+
+      match /sales/{saleId} {
+        allow get: if isOwner(userId) && isValidId(saleId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(saleId)
+          && isValidSaleRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId)
+          && isValidId(saleId)
+          && isValidSaleRecord(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().status != 'Paid'
+          && (
+            // Action: Mark pending sale as Paid
+            incoming().status == 'Paid'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          );
+        allow delete: if isOwner(userId) && isValidId(saleId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /transactions/{transactionId} {
+        allow get: if isOwner(userId) && isValidId(transactionId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(transactionId)
+          && isValidOnlineTransaction(incoming(), userId)
+          && incoming().createdAt == request.time
+          && parentUserExists(userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(transactionId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /notes/{noteId} {
+        allow get: if isOwner(userId) && isValidId(noteId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(noteId)
+          && isValidProfileNote(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId)
+          && isValidId(noteId)
+          && isValidProfileNote(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Toggle completion
+            incoming().diff(existing()).affectedKeys().hasOnly(['done', 'updatedAt']) ||
+            // Action: Edit note text, amount, or target
+            incoming().diff(existing()).affectedKeys().hasOnly(['text', 'amount', 'dueOrTarget', 'updatedAt'])
+          );
+        allow delete: if isOwner(userId) && isValidId(noteId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /storageBookings/{bookingId} {
+        allow get: if isOwner(userId) && isValidId(bookingId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(bookingId)
+          && isValidStorageBooking(incoming(), userId)
+          && incoming().status == 'Requested'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId)
+          && isValidId(bookingId)
+          && isValidStorageBooking(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().status != 'Cancelled'
+          && (
+            // Action: Cancel booking
+            incoming().status == 'Cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          );
+        allow delete: if isOwner(userId) && isValidId(bookingId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /mandiLocks/{lockId} {
+        allow get: if isOwner(userId) && isValidId(lockId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(lockId)
+          && isValidMandiLock(incoming(), userId)
+          && incoming().status == 'Locked'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId)
+          && isValidId(lockId)
+          && isValidMandiLock(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().status != 'Cancelled'
+          && (
+            // Action: Cancel rate lock
+            incoming().status == 'Cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          );
+        allow delete: if isOwner(userId) && isValidId(lockId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /transportBookings/{bookingId} {
+        allow get: if isOwner(userId) && isValidId(bookingId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(bookingId)
+          && isValidTransportBooking(incoming(), userId)
+          && incoming().status == 'Requested'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isOwner(userId)
+          && isValidId(bookingId)
+          && isValidTransportBooking(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().status != 'Cancelled'
+          && (
+            // Action: Cancel transport booking
+            incoming().status == 'Cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          );
+        allow delete: if isOwner(userId) && isValidId(bookingId) && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#14532d" />
+
+    <!-- Primary SEO Meta Tags -->
+    <title>HarvestGuard – Grain Storage, Mandi Prices, Crop Drying &amp; Farm Transport</title>
+    <meta
+      name="description"
+      content="Simple mobile web app for farmers after harvest: find safe affordable grain storage, protect crops from insects, rats and moisture, check crop drying times, view nearby mandi prices, book transport, and track payments."
+    />
+    <meta
+      name="keywords"
+      content="grain storage near me, mandi market prices today, crop drying time guide, affordable farm transportation, protect stored grain from rats and insects, farmer sales and payment tracker"
+    />
+    <meta name="robots" content="index, follow" />
+
+    <!-- Open Graph SEO Tags -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="HarvestGuard" />
+    <meta property="og:title" content="HarvestGuard – Simple Post-Harvest Web App for Farmers" />
+    <meta
+      property="og:description"
+      content="Store grains safely, check drying times, protect against pests and moisture, view nearby mandi prices, book tractors or trucks, and track payments."
+    />
+
+    <!-- Twitter / X Social Tags -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="HarvestGuard – Simple Post-Harvest Web App for Farmers" />
+    <meta
+      name="twitter:description"
+      content="Store grains safely, check drying times, protect against pests and moisture, view nearby mandi prices, book tractors or trucks, and track payments."
+    />
+
+    <!-- Typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Structured Data (JSON-LD) for Search Engines -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "HarvestGuard",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Web, Android, iOS",
+        "description": "Post-harvest farmer web application for safe grain storage, pest and moisture protection, crop drying durations, nearby mandi prices, affordable transportation, and payment tracking.",
+        "inLanguage": "en",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "INR"
+        }
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How long does wheat need to dry before safe storage?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Wheat requires 2 to 3 sunny days of drying, turned every 2 to 3 hours, until grain moisture drops to 12% or lower."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How can farmers protect stored grains from insects, rats, and moisture?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Keep grain bags raised on wooden pallets away from damp walls, dry grains thoroughly before bagging, use airtight hermetic storage bags or dried neem leaves against insects, and seal entry gaps with wire mesh against rats."
+            }
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body class="bg-[#F6F4EC] text-[#172118] antialiased selection:bg-emerald-700/20 selection:text-emerald-950">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

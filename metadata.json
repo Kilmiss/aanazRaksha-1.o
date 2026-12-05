@@ -1,0 +1,6 @@
+{
+  "name": "HarvestGuard",
+  "description": "Simple post-harvest web app for farmers: find safe affordable grain storage, protect crops from insects, rats and moisture, check crop drying times, view nearby mandi prices, book transport, and track payments.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
