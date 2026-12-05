@@ -172,8 +172,15 @@ export default function App() {
   const [voiceStatus, setVoiceStatus] = useState<string>(DEFAULT_VOICE_PROMPT);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState<boolean>(false);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState<boolean>(false);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
 
   // --- Firebase Auth State ---
   const [authReady, setAuthReady] = useState<boolean>(false);
@@ -1027,7 +1034,9 @@ export default function App() {
         spokenText.includes('sell') ||
         spokenText.includes('mandi') ||
         spokenText.includes('price') ||
-        spokenText.includes('market')
+        spokenText.includes('market') ||
+        spokenText.includes('dealer') ||
+        spokenText.includes('map')
       ) {
         openPanel('mandi');
       } else if (
@@ -1074,6 +1083,22 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F6F4EC] text-[#172118] flex flex-col">
+      {mapsQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
       {/* Clean 3-Zone Top Navigation Bar with Cloud Sign-In & Personalized Profile Trigger */}
       <header className="border-b border-[#E3DDD0] bg-[#FAF8F2]/95 backdrop-blur-xs">
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 sm:gap-6 px-4 sm:px-6 py-3">
@@ -1505,9 +1530,16 @@ export default function App() {
           {activePanel === 'mandi' && (
             <MandiPanel
               defaultCrop={activeProfile.primaryCrop}
+              farmerVillage={activeProfile.village}
+              initialMapCenter={
+                liveWeather
+                  ? { lat: liveWeather.latitude, lng: liveWeather.longitude }
+                  : undefined
+              }
               locks={activeMandiLocks}
               onCreateLock={handleCreateMandiLock}
               onCancelLock={handleCancelMandiLock}
+              onNotify={showNotice}
               onBack={goHome}
             />
           )}

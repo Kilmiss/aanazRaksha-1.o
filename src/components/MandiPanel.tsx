@@ -6,9 +6,12 @@ import {
   type MandiCropKey,
 } from '../data/harvestData';
 import type { MandiLockRecord } from '../services/harvestDb';
+import { NearestDealerMap } from './NearestDealerMap';
 
 interface MandiPanelProps {
   defaultCrop?: MandiCropKey;
+  farmerVillage?: string;
+  initialMapCenter?: { lat: number; lng: number };
   locks: MandiLockRecord[];
   onCreateLock: (lock: {
     mandiId: string;
@@ -19,6 +22,7 @@ interface MandiPanelProps {
     paymentTerm: string;
   }) => Promise<void> | void;
   onCancelLock: (lockId: string) => Promise<void> | void;
+  onNotify?: (message: string) => void;
   onBack: () => void;
 }
 
@@ -27,9 +31,12 @@ const MANDI_BANNER_IMG = '/src/assets/images/card_mandi_market_1796453818420.jpg
 
 export function MandiPanel({
   defaultCrop = 'wheat',
+  farmerVillage,
+  initialMapCenter,
   locks,
   onCreateLock,
   onCancelLock,
+  onNotify,
   onBack,
 }: MandiPanelProps) {
   const [selectedCrop, setSelectedCrop] = useState<MandiCropKey>(defaultCrop);
@@ -151,8 +158,20 @@ export function MandiPanel({
           </select>
         </div>
 
-        {/* Mandi Listings */}
-        <div className="mt-5 grid grid-cols-1 gap-4">
+        {/* Interactive Google Map Showing Nearest Grain Dealers & Mandis */}
+        <NearestDealerMap
+          selectedCrop={selectedCrop}
+          farmerVillage={farmerVillage}
+          initialCenter={initialMapCenter}
+          onNotify={onNotify}
+        />
+
+        {/* Verified Mandi Rate Listings */}
+        <div className="mt-6">
+          <h3 className="font-display text-base sm:text-lg font-bold text-[#172118] mb-3">
+            Today&apos;s Verified Mandi Rates for {MANDI_CROP_LABELS[selectedCrop]}
+          </h3>
+          <div className="grid grid-cols-1 gap-4">
           {entries.map((mandi) => {
             const existingLock = activeLocks.find((l) => l.mandiId === mandi.id);
 
@@ -225,6 +244,7 @@ export function MandiPanel({
               </article>
             );
           })}
+          </div>
         </div>
 
         {activeLocks.length > 0 && (
