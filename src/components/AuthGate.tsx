@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import {
   AlertCircle,
   CloudSun,
+  Eye,
   Loader2,
   MapPin,
   Phone,
@@ -15,11 +16,17 @@ const HERO_HARVEST_IMG = '/src/assets/images/hero_golden_harvest_1796453815200.j
 
 interface AuthGateProps {
   onSignIn: () => Promise<void>;
+  onStayLoggedOut: () => void;
   authBusy: boolean;
   authError: string | null;
 }
 
-export function AuthGate({ onSignIn, authBusy, authError }: AuthGateProps) {
+export function AuthGate({
+  onSignIn,
+  onStayLoggedOut,
+  authBusy,
+  authError,
+}: AuthGateProps) {
   const [heroImgFailed, setHeroImgFailed] = useState(false);
 
   return (
@@ -202,6 +209,28 @@ export function AuthGate({ onSignIn, authBusy, authError }: AuthGateProps) {
                     <span>{authError}</span>
                   </div>
                 )}
+
+                <div className="my-4 flex items-center gap-3" aria-hidden="true">
+                  <div className="h-px flex-1 bg-[#E7E1D3]" />
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[#6D7A6F]">
+                    or
+                  </span>
+                  <div className="h-px flex-1 bg-[#E7E1D3]" />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={onStayLoggedOut}
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-[#CFC7B5] bg-[#FAF8F2] px-5 py-3 text-sm sm:text-base font-bold text-[#172118] transition-colors hover:border-[#166534] hover:bg-[#F3FAF1] active:scale-[0.99] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#166534] cursor-pointer"
+                >
+                  <Eye className="h-4 w-4 text-[#166534]" aria-hidden="true" />
+                  <span>Stay logged out</span>
+                </button>
+                <p className="mt-2 text-center text-xs leading-relaxed text-[#5A675C]">
+                  Preview all features first. You can log in or create an account anytime to book,
+                  lock rates, or save records.
+                </p>
               </div>
             </div>
 

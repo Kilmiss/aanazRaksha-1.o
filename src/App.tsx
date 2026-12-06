@@ -4,8 +4,10 @@ import {
   CheckCircle2,
   CloudRain,
   Droplets,
+  Eye,
   Loader2,
   LocateFixed,
+  LogIn,
   MapPin,
   Mic,
   MicOff,
@@ -72,6 +74,7 @@ import { HelpPanel } from './components/HelpPanel';
 import { ProfilePanel, type ProfileTab } from './components/ProfilePanel';
 import { AuthGate } from './components/AuthGate';
 import { FarmerGreeting } from './components/FarmerGreeting';
+import { SignInRequiredModal } from './components/SignInRequiredModal';
 import { sanitizeImageSrc } from './utils/safeUrl';
 
 const SALES_STORAGE_KEY = 'farmerSalesRecordsV2';
@@ -190,6 +193,9 @@ export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [isPreviewMode, setIsPreviewMode] = useState<boolean>(false);
+  const [signInPromptFeature, setSignInPromptFeature] = useState<string | null>(null);
+  const [forceNewAccountSetup, setForceNewAccountSetup] = useState<boolean>(false);
   const [hasEnteredApp, setHasEnteredApp] = useState<boolean>(false);
   const [isNewFarmer, setIsNewFarmer] = useState<boolean>(false);
   const [cloudProfileReady, setCloudProfileReady] = useState<boolean>(false);
@@ -291,9 +297,13 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
       setAuthReady(true);
-      if (!user) {
+      if (user) {
+        setIsPreviewMode(false);
+        setSignInPromptFeature(null);
+      } else {
         setHasEnteredApp(false);
         setIsNewFarmer(false);
+        setForceNewAccountSetup(false);
         setActivePanel('home');
         setWeatherAlertOpen(false);
       }
@@ -491,31 +501,52 @@ export default function App() {
     );
   }, [showNotice]);
 
-  // Auto-load live weather once farmer is signed in and whenever profile village changes
+  // Auto-load live weather when authenticated or previewing features
   useEffect(() => {
-    if (!isAuthenticated || manualWeatherPinRef.current) return;
+    if ((!isAuthenticated && !isPreviewMode) || manualWeatherPinRef.current) return;
     const villageTerm = activeProfile.village.trim() || DEFAULT_WEATHER_LOCATION.name;
     void loadWeatherForPlace(villageTerm, false);
-  }, [isAuthenticated, activeProfile.village, loadWeatherForPlace]);
+  }, [isAuthenticated, isPreviewMode, activeProfile.village, loadWeatherForPlace]);
+
+  // Helper to gate feature actions while logged out in Preview Mode
+  const requireAuthForFeature = useCallback(
+    (featureDescription: string): boolean => {
+      if (authUser) return true;
+      setAuthError(null);
+      setSignInPromptFeature(featureDescription);
+      return false;
+    },
+    [authUser]
+  );
 
   const handleWeatherSearchSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (!requireAuthForFeature('check custom village or district weather')) return;
     if (!weatherQuery.trim()) return;
     void loadWeatherForPlace(weatherQuery.trim(), true);
   };
 
+  const handleWeatherGpsClick = () => {
+    if (!requireAuthForFeature('use your farm GPS location for weather alerts')) return;
+    loadWeatherByGps();
+  };
+
   // --- Auth Actions ---
-  const handleSignIn = useCallback(async () => {
+  const handleSignIn = useCallback(async (mode: 'login' | 'create' = 'login') => {
     setAuthBusy(true);
     setAuthError(null);
     try {
+      googleProvider.setCustomParameters({ prompt: 'select_account' });
       await signInWithPopup(auth, googleProvider);
+      setSignInPromptFeature(null);
+      setIsPreviewMode(false);
       setHasEnteredApp(false);
+      setForceNewAccountSetup(mode === 'create');
     } catch (error) {
       const code = (error as { code?: string })?.code ?? '';
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         setAuthError(
-          'Sign-in window was closed before finishing. Tap "Continue with Google" whenever you are ready.'
+          'Sign-in window was closed before finishing. Tap to log in or create an account whenever you are ready.'
         );
       } else if (code === 'auth/popup-blocked') {
         setAuthError(
@@ -529,10 +560,20 @@ export default function App() {
     }
   }, []);
 
+  const handleStayLoggedOut = useCallback(() => {
+    setAuthError(null);
+    setIsPreviewMode(true);
+    setActivePanel('home');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   const handleSignOut = useCallback(async () => {
     setAuthBusy(true);
     try {
       await signOut(auth);
+      setIsPreviewMode(false);
+      setSignInPromptFeature(null);
+      setForceNewAccountSetup(false);
       setHasEnteredApp(false);
       setActivePanel('home');
       setAuthError(null);
@@ -565,22 +606,15 @@ export default function App() {
     paymentId: string;
     bankLabel: string;
   }) => {
-    if (authUser) {
-      await requireCloudReady(authUser);
-      await updateFarmerProfileInDb(authUser.uid, {
-        ...updates,
-        photoUrl: cloudProfile?.photoUrl ?? authUser.photoURL ?? '',
-      });
-      manualWeatherPinRef.current = false;
-      showNotice(`Saved ${updates.name}'s profile to your cloud account.`);
-      return;
-    }
-
-    setGuestProfiles((prev) =>
-      prev.map((p) => (p.id === activeGuestProfile.id ? { ...p, ...updates } : p))
-    );
+    if (!requireAuthForFeature('save your farmer profile and payment ID')) return;
+    if (!authUser) return;
+    await requireCloudReady(authUser);
+    await updateFarmerProfileInDb(authUser.uid, {
+      ...updates,
+      photoUrl: cloudProfile?.photoUrl ?? authUser.photoURL ?? '',
+    });
     manualWeatherPinRef.current = false;
-    showNotice(`Profile saved and personalized for ${updates.name}.`);
+    showNotice(`Saved ${updates.name}'s profile to your cloud account.`);
   };
 
   const handleSaveQuickProfile = async (updates: {
@@ -602,6 +636,7 @@ export default function App() {
     });
     manualWeatherPinRef.current = false;
     setIsNewFarmer(false);
+    setForceNewAccountSetup(false);
     showNotice(`Welcome, ${updates.name}! Your farm details are saved.`);
   };
 
@@ -616,53 +651,44 @@ export default function App() {
   }, []);
 
   const handleUploadPhoto = (dataUrl: string) => {
-    if (authUser) {
-      try {
-        localStorage.setItem(`${LOCAL_CLOUD_AVATAR_PREFIX}${authUser.uid}`, dataUrl);
-      } catch {
-        // Ignore quota error
-      }
-      setLocalCloudAvatar(dataUrl);
-      showNotice('Profile photo updated.');
-      return;
+    if (!requireAuthForFeature('upload a profile photo')) return;
+    if (!authUser) return;
+    try {
+      localStorage.setItem(`${LOCAL_CLOUD_AVATAR_PREFIX}${authUser.uid}`, dataUrl);
+    } catch {
+      // Ignore quota error
     }
-    setGuestProfiles((prev) =>
-      prev.map((p) => (p.id === activeGuestProfile.id ? { ...p, avatarDataUrl: dataUrl } : p))
-    );
+    setLocalCloudAvatar(dataUrl);
     showNotice('Profile photo updated.');
   };
 
   const handleRemovePhoto = async () => {
-    if (authUser) {
-      try {
-        localStorage.removeItem(`${LOCAL_CLOUD_AVATAR_PREFIX}${authUser.uid}`);
-      } catch {
-        // Ignore
-      }
-      setLocalCloudAvatar(null);
-      if (cloudProfile?.photoUrl) {
-        await requireCloudReady(authUser);
-        await updateFarmerProfileInDb(authUser.uid, {
-          name: cloudProfile.name,
-          phone: cloudProfile.phone,
-          village: cloudProfile.village,
-          farmAcres: cloudProfile.farmAcres,
-          primaryCrop: cloudProfile.primaryCrop,
-          photoUrl: '',
-          paymentId: cloudProfile.paymentId,
-          bankLabel: cloudProfile.bankLabel,
-        });
-      }
-      showNotice('Profile photo removed.');
-      return;
+    if (!requireAuthForFeature('update your profile photo')) return;
+    if (!authUser) return;
+    try {
+      localStorage.removeItem(`${LOCAL_CLOUD_AVATAR_PREFIX}${authUser.uid}`);
+    } catch {
+      // Ignore
     }
-    setGuestProfiles((prev) =>
-      prev.map((p) => (p.id === activeGuestProfile.id ? { ...p, avatarDataUrl: null } : p))
-    );
+    setLocalCloudAvatar(null);
+    if (cloudProfile?.photoUrl) {
+      await requireCloudReady(authUser);
+      await updateFarmerProfileInDb(authUser.uid, {
+        name: cloudProfile.name,
+        phone: cloudProfile.phone,
+        village: cloudProfile.village,
+        farmAcres: cloudProfile.farmAcres,
+        primaryCrop: cloudProfile.primaryCrop,
+        photoUrl: '',
+        paymentId: cloudProfile.paymentId,
+        bankLabel: cloudProfile.bankLabel,
+      });
+    }
     showNotice('Profile photo removed.');
   };
 
   const handleSelectProfile = (profileId: string) => {
+    if (!requireAuthForFeature('switch farmer profiles')) return;
     const target = guestProfiles.find((p) => p.id === profileId);
     if (!target) return;
     setActiveGuestProfileId(target.id);
@@ -671,6 +697,7 @@ export default function App() {
   };
 
   const handleCreateProfile = (farmerName: string) => {
+    if (!requireAuthForFeature('create a new farmer profile')) return;
     const created: FarmerProfile = {
       id: `farmer-${Date.now()}`,
       name: farmerName,
@@ -696,78 +723,41 @@ export default function App() {
     amount: number;
     status: 'Pending' | 'Paid';
   }) => {
-    if (authUser) {
-      await requireCloudReady(authUser);
-      await addSaleToDb(authUser.uid, record);
-      showNotice(`Saved sale record for ${record.crop} to cloud database.`);
-      return;
-    }
-    const nextRecord: CloudSaleRecord = {
-      id: `sale-${Date.now()}`,
-      ...record,
-      createdAt: new Date().toISOString(),
-    };
-    setGuestSales((prev) => [nextRecord, ...prev]);
-    showNotice(`Saved sale record for ${record.crop}.`);
+    if (!requireAuthForFeature('record a grain sale in your Payment Ledger')) return;
+    if (!authUser) return;
+    await requireCloudReady(authUser);
+    await addSaleToDb(authUser.uid, record);
+    showNotice(`Saved sale record for ${record.crop} to cloud database.`);
   };
 
   const handleMarkPaid = async (id: string) => {
-    if (authUser) {
-      await markSalePaidInDb(authUser.uid, id);
-      showNotice('Payment marked as received and synced to your Online Transactions.');
-      return;
-    }
-    setGuestSales((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, status: 'Paid' } : item))
-    );
-    showNotice('Payment marked as received and added to your Online Transactions.');
+    if (!requireAuthForFeature('mark a payment as received')) return;
+    if (!authUser) return;
+    await markSalePaidInDb(authUser.uid, id);
+    showNotice('Payment marked as received and synced to your Online Transactions.');
   };
 
   const handleDeleteSale = async (id: string) => {
-    if (authUser) {
-      await deleteSaleFromDb(authUser.uid, id);
-      showNotice('Sale record removed from database.');
-      return;
-    }
-    setGuestSales((prev) => prev.filter((item) => item.id !== id));
-    showNotice('Sale record removed.');
+    if (!requireAuthForFeature('manage records in your Payment Ledger')) return;
+    if (!authUser) return;
+    await deleteSaleFromDb(authUser.uid, id);
+    showNotice('Sale record removed from database.');
   };
 
   // --- Online Transactions Actions ---
   const handleAddTransaction = async (txn: Omit<OnlineTransaction, 'id' | 'source'>) => {
-    if (authUser) {
-      await requireCloudReady(authUser);
-      await addTransactionToDb(authUser.uid, txn);
-      showNotice('Online transaction saved to your cloud history.');
-      return;
-    }
-    const newTxn: OnlineTransaction = {
-      id: `txn-${Date.now()}`,
-      ...txn,
-      source: 'manual',
-    };
-    setGuestProfiles((prev) =>
-      prev.map((p) =>
-        p.id === activeGuestProfile.id ? { ...p, transactions: [newTxn, ...p.transactions] } : p
-      )
-    );
-    showNotice('Online transaction added to your history.');
+    if (!requireAuthForFeature('add an online transaction')) return;
+    if (!authUser) return;
+    await requireCloudReady(authUser);
+    await addTransactionToDb(authUser.uid, txn);
+    showNotice('Online transaction saved to your cloud history.');
   };
 
   const handleDeleteTransaction = async (id: string) => {
-    if (authUser) {
-      await deleteTransactionFromDb(authUser.uid, id);
-      showNotice('Transaction removed from cloud history.');
-      return;
-    }
-    setGuestProfiles((prev) =>
-      prev.map((p) =>
-        p.id === activeGuestProfile.id
-          ? { ...p, transactions: p.transactions.filter((t) => t.id !== id) }
-          : p
-      )
-    );
-    showNotice('Transaction removed from history.');
+    if (!requireAuthForFeature('manage your online transaction history')) return;
+    if (!authUser) return;
+    await deleteTransactionFromDb(authUser.uid, id);
+    showNotice('Transaction removed from cloud history.');
   };
 
   // --- Notes (Pending Billing & Desired Things) Actions ---
@@ -777,98 +767,49 @@ export default function App() {
     amount?: number;
     dueOrTarget?: string;
   }) => {
-    if (authUser) {
-      await requireCloudReady(authUser);
-      await addNoteToDb(authUser.uid, note);
-      showNotice(
-        note.category === 'pending_billing'
-          ? 'Pending billing note saved to cloud.'
-          : 'Desired item saved to your cloud notes.'
-      );
-      return;
-    }
-    const newNote: ProfileNote = {
-      id: `note-${Date.now()}`,
-      category: note.category,
-      text: note.text,
-      amount: note.amount,
-      dueOrTarget: note.dueOrTarget,
-      done: false,
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
-    setGuestProfiles((prev) =>
-      prev.map((p) =>
-        p.id === activeGuestProfile.id ? { ...p, notes: [newNote, ...p.notes] } : p
-      )
-    );
+    if (!requireAuthForFeature('save pending billing and desired item notes')) return;
+    if (!authUser) return;
+    await requireCloudReady(authUser);
+    await addNoteToDb(authUser.uid, note);
     showNotice(
       note.category === 'pending_billing'
-        ? 'Pending billing note saved.'
-        : 'Desired item added to your notes.'
+        ? 'Pending billing note saved to cloud.'
+        : 'Desired item saved to your cloud notes.'
     );
   };
 
   const handleToggleNoteDone = async (id: string, done: boolean) => {
-    if (authUser) {
-      await toggleNoteDoneInDb(authUser.uid, id, done);
-      return;
-    }
-    setGuestProfiles((prev) =>
-      prev.map((p) =>
-        p.id === activeGuestProfile.id
-          ? { ...p, notes: p.notes.map((n) => (n.id === id ? { ...n, done } : n)) }
-          : p
-      )
-    );
+    if (!requireAuthForFeature('update your billing notes')) return;
+    if (!authUser) return;
+    await toggleNoteDoneInDb(authUser.uid, id, done);
   };
 
   const handleEditNote = async (
     id: string,
     updates: { text: string; amount?: number; dueOrTarget?: string }
   ) => {
-    if (authUser) {
-      await editNoteInDb(authUser.uid, id, updates);
-      showNotice('Note updated.');
-      return;
-    }
-    setGuestProfiles((prev) =>
-      prev.map((p) =>
-        p.id === activeGuestProfile.id
-          ? { ...p, notes: p.notes.map((n) => (n.id === id ? { ...n, ...updates } : n)) }
-          : p
-      )
-    );
+    if (!requireAuthForFeature('edit your billing notes')) return;
+    if (!authUser) return;
+    await editNoteInDb(authUser.uid, id, updates);
     showNotice('Note updated.');
   };
 
   const handleDeleteNote = async (id: string) => {
-    if (authUser) {
-      await deleteNoteFromDb(authUser.uid, id);
-      showNotice('Note deleted.');
-      return;
-    }
-    setGuestProfiles((prev) =>
-      prev.map((p) =>
-        p.id === activeGuestProfile.id
-          ? { ...p, notes: p.notes.filter((n) => n.id !== id) }
-          : p
-      )
-    );
+    if (!requireAuthForFeature('delete notes from your profile')) return;
+    if (!authUser) return;
+    await deleteNoteFromDb(authUser.uid, id);
     showNotice('Note deleted.');
   };
 
   // --- Protection Checklist Action ---
   const handleToggleProtectionStep = async (stepId: string) => {
+    if (!requireAuthForFeature('save your grain protection checklist')) return;
+    if (!authUser) return;
     const nextSteps = activeCheckedSteps.includes(stepId)
       ? activeCheckedSteps.filter((id) => id !== stepId)
       : [...activeCheckedSteps, stepId];
-
-    if (authUser) {
-      await requireCloudReady(authUser);
-      await updateProtectionChecklistInDb(authUser.uid, nextSteps);
-      return;
-    }
-    setGuestCheckedSteps(nextSteps);
+    await requireCloudReady(authUser);
+    await updateProtectionChecklistInDb(authUser.uid, nextSteps);
   };
 
   // --- Storage Booking Actions ---
@@ -880,34 +821,17 @@ export default function App() {
     monthlyCost: number;
     confirmationText: string;
   }) => {
-    if (authUser) {
-      await requireCloudReady(authUser);
-      await createStorageBookingInDb(authUser.uid, booking);
-      showNotice(booking.confirmationText);
-      return;
-    }
-    const created: StorageBookingRecord = {
-      id: `stbk-${Date.now()}`,
-      facilityId: booking.facilityId,
-      facilityName: booking.facilityName,
-      bagCount: booking.bagCount,
-      weightKg: booking.weightKg,
-      monthlyCost: booking.monthlyCost,
-      status: 'Requested',
-    };
-    setGuestStorageBookings((prev) => [created, ...prev]);
+    if (!requireAuthForFeature('reserve safe grain storage')) return;
+    if (!authUser) return;
+    await requireCloudReady(authUser);
+    await createStorageBookingInDb(authUser.uid, booking);
     showNotice(booking.confirmationText);
   };
 
   const handleCancelStorageBooking = async (bookingId: string) => {
-    if (authUser) {
-      await cancelStorageBookingInDb(authUser.uid, bookingId);
-      showNotice('Storage reservation cancelled.');
-      return;
-    }
-    setGuestStorageBookings((prev) =>
-      prev.map((b) => (b.id === bookingId ? { ...b, status: 'Cancelled' } : b))
-    );
+    if (!requireAuthForFeature('manage your storage bookings')) return;
+    if (!authUser) return;
+    await cancelStorageBookingInDb(authUser.uid, bookingId);
     showNotice('Storage reservation cancelled.');
   };
 
@@ -920,34 +844,19 @@ export default function App() {
     priceLabel: string;
     paymentTerm: string;
   }) => {
-    if (authUser) {
-      await requireCloudReady(authUser);
-      await createMandiLockInDb(authUser.uid, lock);
-      showNotice(
-        `Today's rate locked at ${lock.mandiName} (${lock.priceLabel})! Show your confirmation at the mandi gate.`
-      );
-      return;
-    }
-    const created: MandiLockRecord = {
-      id: `mlock-${Date.now()}`,
-      ...lock,
-      status: 'Locked',
-    };
-    setGuestMandiLocks((prev) => [created, ...prev]);
+    if (!requireAuthForFeature("lock today's mandi rate")) return;
+    if (!authUser) return;
+    await requireCloudReady(authUser);
+    await createMandiLockInDb(authUser.uid, lock);
     showNotice(
       `Today's rate locked at ${lock.mandiName} (${lock.priceLabel})! Show your confirmation at the mandi gate.`
     );
   };
 
   const handleCancelMandiLock = async (lockId: string) => {
-    if (authUser) {
-      await cancelMandiLockInDb(authUser.uid, lockId);
-      showNotice('Mandi rate lock released.');
-      return;
-    }
-    setGuestMandiLocks((prev) =>
-      prev.map((l) => (l.id === lockId ? { ...l, status: 'Cancelled' } : l))
-    );
+    if (!requireAuthForFeature('manage your mandi rate locks')) return;
+    if (!authUser) return;
+    await cancelMandiLockInDb(authUser.uid, lockId);
     showNotice('Mandi rate lock released.');
   };
 
@@ -959,22 +868,10 @@ export default function App() {
     ratePerKm: number;
     estimatedCost: number;
   }) => {
-    if (authUser) {
-      await requireCloudReady(authUser);
-      await createTransportBookingInDb(authUser.uid, booking);
-      showNotice(
-        `${booking.vehicleName} booked for ${booking.distanceKm} km (Est. ₹${booking.estimatedCost.toLocaleString(
-          'en-IN'
-        )}). Driver will call you in 10 minutes.`
-      );
-      return;
-    }
-    const created: TransportBookingRecord = {
-      id: `trbk-${Date.now()}`,
-      ...booking,
-      status: 'Requested',
-    };
-    setGuestTransportBookings((prev) => [created, ...prev]);
+    if (!requireAuthForFeature('book a tractor or truck')) return;
+    if (!authUser) return;
+    await requireCloudReady(authUser);
+    await createTransportBookingInDb(authUser.uid, booking);
     showNotice(
       `${booking.vehicleName} booked for ${booking.distanceKm} km (Est. ₹${booking.estimatedCost.toLocaleString(
         'en-IN'
@@ -983,14 +880,9 @@ export default function App() {
   };
 
   const handleCancelTransportBooking = async (bookingId: string) => {
-    if (authUser) {
-      await cancelTransportBookingInDb(authUser.uid, bookingId);
-      showNotice('Transport booking cancelled.');
-      return;
-    }
-    setGuestTransportBookings((prev) =>
-      prev.map((b) => (b.id === bookingId ? { ...b, status: 'Cancelled' } : b))
-    );
+    if (!requireAuthForFeature('manage your transport bookings')) return;
+    if (!authUser) return;
+    await cancelTransportBookingInDb(authUser.uid, bookingId);
     showNotice('Transport booking cancelled.');
   };
 
@@ -1036,6 +928,7 @@ export default function App() {
   };
 
   const startVoice = () => {
+    if (!requireAuthForFeature('use the voice assistant')) return;
     const SpeechRec = getSpeechRecognitionCtor();
     if (!SpeechRec) {
       setVoiceStatus(
@@ -1180,25 +1073,30 @@ export default function App() {
     );
   }
 
-  // Stage 1: Farmer opens app -> Sign-In / Authentication Screen
-  if (!authUser) {
+  // Stage 1: Farmer opens app -> Sign-In / Authentication Screen (unless Preview Mode selected)
+  if (!authUser && !isPreviewMode) {
     return (
       <>
         {quotaBanner}
-        <AuthGate onSignIn={handleSignIn} authBusy={authBusy} authError={authError} />
+        <AuthGate
+          onSignIn={() => handleSignIn('login')}
+          onStayLoggedOut={handleStayLoggedOut}
+          authBusy={authBusy}
+          authError={authError}
+        />
       </>
     );
   }
 
   // Stage 2: Authenticated Farmer -> Dedicated Personalized Greeting Screen
-  if (!hasEnteredApp) {
+  if (authUser && !hasEnteredApp) {
     return (
       <>
         {quotaBanner}
         <FarmerGreeting
           profile={activeProfile}
           userEmail={authUser.email}
-          isNewFarmer={isNewFarmer}
+          isNewFarmer={isNewFarmer || forceNewAccountSetup}
           liveWeather={liveWeather}
           weatherLoading={weatherLoading}
           pendingPaymentsCount={pendingSales.length}
@@ -1280,33 +1178,72 @@ export default function App() {
           </nav>
 
           <div className="flex items-center shrink-0">
-            <button
-              type="button"
-              onClick={() => openProfileWithTab('details')}
-              aria-label="Open farmer profile menu"
-              className={`inline-flex min-h-[44px] items-center gap-2.5 rounded-xl px-3 py-1.5 text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activePanel === 'profile'
-                  ? 'bg-[#14532D] text-white'
-                  : 'border border-[#D5CFC0] bg-white text-[#172118] hover:border-[#166534] hover:bg-[#F3FAF1]'
-              }`}
-            >
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#166534] text-xs font-bold text-white">
-                {activeProfile.avatarDataUrl ? (
-                  <img
-                    src={activeProfile.avatarDataUrl}
-                    alt={`${activeProfile.name} avatar`}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <span>{getProfileInitials(activeProfile.name)}</span>
-                )}
-              </span>
-              <span className="max-w-[110px] truncate">{firstName}</span>
-            </button>
+            {isAuthenticated ? (
+              <button
+                type="button"
+                onClick={() => openProfileWithTab('details')}
+                aria-label="Open farmer profile menu"
+                className={`inline-flex min-h-[44px] items-center gap-2.5 rounded-xl px-3 py-1.5 text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activePanel === 'profile'
+                    ? 'bg-[#14532D] text-white'
+                    : 'border border-[#D5CFC0] bg-white text-[#172118] hover:border-[#166534] hover:bg-[#F3FAF1]'
+                }`}
+              >
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#166534] text-xs font-bold text-white">
+                  {activeProfile.avatarDataUrl ? (
+                    <img
+                      src={activeProfile.avatarDataUrl}
+                      alt={`${activeProfile.name} avatar`}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <span>{getProfileInitials(activeProfile.name)}</span>
+                  )}
+                </span>
+                <span className="max-w-[110px] truncate">{firstName}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthError(null);
+                  setSignInPromptFeature('book storage, lock mandi rates, and save your records');
+                }}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#14532D] px-4 py-2 text-sm font-bold text-white hover:bg-[#166534] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <LogIn className="h-4 w-4" aria-hidden="true" />
+                <span>Sign In</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
+
+      {/* Preview Mode Notice Bar (Shown only when browsing logged out) */}
+      {!isAuthenticated && isPreviewMode && (
+        <div className="border-b border-[#EEDB92] bg-[#FEF9E1] px-4 py-2.5 text-[#5C3D06]">
+          <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+            <div className="flex items-center gap-2 font-semibold">
+              <Eye className="h-4 w-4 shrink-0 text-[#B45309]" aria-hidden="true" />
+              <span>
+                Preview mode — explore all features freely. Log in or create an account to book,
+                lock rates, or save records.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthError(null);
+                setSignInPromptFeature('access your full HarvestGuard farmer account');
+              }}
+              className="font-bold text-[#14532D] underline underline-offset-2 hover:text-[#166534] whitespace-nowrap cursor-pointer"
+            >
+              Log in / Create account
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="mx-auto w-full max-w-5xl flex-1 px-4 sm:px-6 py-5 sm:py-7">
         <main className="space-y-5">
@@ -1331,7 +1268,7 @@ export default function App() {
                 {/* Top Header Row: Greeting + Major Weather Alert Icon Button */}
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex items-start gap-3.5 sm:gap-4 max-w-2xl">
-                    {activeProfile.avatarDataUrl && (
+                    {isAuthenticated && activeProfile.avatarDataUrl && (
                       <button
                         type="button"
                         onClick={() => openProfileWithTab('details')}
@@ -1348,15 +1285,16 @@ export default function App() {
                     )}
                     <div>
                       <h1 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-white">
-                        {activeProfile.name.trim()
+                        {isAuthenticated && activeProfile.name.trim()
                           ? `Hello, ${activeProfile.name.trim()}!`
                           : 'Hello Farmer!'}
                       </h1>
                       <p className="mt-1.5 text-sm sm:text-lg font-medium text-[#E5F2E8]">
-                        What would you like to do today? Protect your harvest, compare today&apos;s
-                        mandi rates, and track every rupee earned.
+                        {isAuthenticated
+                          ? "What would you like to do today? Protect your harvest, compare today's mandi rates, and track every rupee earned."
+                          : "Preview HarvestGuard's tools below — safe storage, live mandi prices, nearest dealer map, transport, and drying guides."}
                       </p>
-                      {(activeProfile.village || activeProfile.farmAcres) && (
+                      {isAuthenticated && (activeProfile.village || activeProfile.farmAcres) && (
                         <p className="mt-2 text-xs sm:text-sm font-medium text-[#BBF7D0]">
                           {[
                             activeProfile.village,
@@ -1534,7 +1472,7 @@ export default function App() {
                         <button
                           type="button"
                           disabled={weatherLoading}
-                          onClick={loadWeatherByGps}
+                          onClick={handleWeatherGpsClick}
                           title="Use my current GPS location"
                           aria-label="Use my current GPS location"
                           className="inline-flex h-10 items-center gap-1 rounded-xl border border-[#DFB968] bg-white px-2.5 text-xs font-bold text-[#78350F] hover:bg-[#FEF3C7] disabled:opacity-60 whitespace-nowrap cursor-pointer"
@@ -1676,7 +1614,10 @@ export default function App() {
               isAuthenticated={isAuthenticated}
               userEmail={authUser?.email}
               authBusy={authBusy}
-              onSignIn={handleSignIn}
+              onSignIn={() => {
+                setAuthError(null);
+                setSignInPromptFeature('sync your farmer profile, payment ledger, and notes');
+              }}
               onSignOut={handleSignOut}
               profiles={guestProfiles}
               activeProfile={activeProfile}
@@ -1715,6 +1656,21 @@ export default function App() {
           </p>
         </div>
       </footer>
+
+      {/* Sign-In / Create Account Popup Modal (Triggered when using a feature in Preview Mode) */}
+      {signInPromptFeature && !isAuthenticated && (
+        <SignInRequiredModal
+          featureLabel={signInPromptFeature}
+          authBusy={authBusy}
+          authError={authError}
+          onLoginAccount={() => handleSignIn('login')}
+          onCreateAccount={() => handleSignIn('create')}
+          onClose={() => {
+            setSignInPromptFeature(null);
+            setAuthError(null);
+          }}
+        />
+      )}
 
       {/* Accessible Inline Confirmation Toast */}
       {toastMessage && (
