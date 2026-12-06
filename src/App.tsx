@@ -4,8 +4,8 @@ import {
   CheckCircle2,
   CloudRain,
   Droplets,
+  Loader2,
   LocateFixed,
-  LogIn,
   MapPin,
   Mic,
   MicOff,
@@ -70,6 +70,8 @@ import { TransportPanel } from './components/TransportPanel';
 import { DryingPanel } from './components/DryingPanel';
 import { HelpPanel } from './components/HelpPanel';
 import { ProfilePanel, type ProfileTab } from './components/ProfilePanel';
+import { AuthGate } from './components/AuthGate';
+import { FarmerGreeting } from './components/FarmerGreeting';
 import { sanitizeImageSrc } from './utils/safeUrl';
 
 const SALES_STORAGE_KEY = 'farmerSalesRecordsV2';
@@ -183,10 +185,13 @@ export default function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
 
-  // --- Firebase Auth State ---
+  // --- Firebase Auth & Onboarding Journey State ---
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [hasEnteredApp, setHasEnteredApp] = useState<boolean>(false);
+  const [isNewFarmer, setIsNewFarmer] = useState<boolean>(false);
   const [cloudProfileReady, setCloudProfileReady] = useState<boolean>(false);
 
   // --- Cloud Firestore Real-Time State ---
@@ -286,6 +291,12 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setAuthUser(user);
       setAuthReady(true);
+      if (!user) {
+        setHasEnteredApp(false);
+        setIsNewFarmer(false);
+        setActivePanel('home');
+        setWeatherAlertOpen(false);
+      }
     });
     return unsubscribe;
   }, []);
@@ -320,11 +331,12 @@ export default function App() {
 
     const initCloud = async () => {
       try {
-        await ensureFarmerProfile(authUser.uid, {
+        const { isNewFarmer: createdNow } = await ensureFarmerProfile(authUser.uid, {
           name: authUser.displayName,
           photoUrl: authUser.photoURL,
         });
         if (cancelled) return;
+        setIsNewFarmer(createdNow);
         setCloudProfileReady(true);
         unsubDb = subscribeToFarmerDatabase(authUser.uid, {
           onProfile: setCloudProfile,
@@ -479,12 +491,12 @@ export default function App() {
     );
   }, [showNotice]);
 
-  // Auto-load live weather for farmer's village on startup and when profile village changes
+  // Auto-load live weather once farmer is signed in and whenever profile village changes
   useEffect(() => {
-    if (manualWeatherPinRef.current) return;
+    if (!isAuthenticated || manualWeatherPinRef.current) return;
     const villageTerm = activeProfile.village.trim() || DEFAULT_WEATHER_LOCATION.name;
     void loadWeatherForPlace(villageTerm, false);
-  }, [activeProfile.village, loadWeatherForPlace]);
+  }, [isAuthenticated, activeProfile.village, loadWeatherForPlace]);
 
   const handleWeatherSearchSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -495,27 +507,36 @@ export default function App() {
   // --- Auth Actions ---
   const handleSignIn = useCallback(async () => {
     setAuthBusy(true);
+    setAuthError(null);
     try {
-      const result = await signInWithPopup(auth, googleProvider);
-      const displayName = result.user.displayName || 'Farmer';
-      showNotice(`Signed in as ${displayName}. Your farm records now sync to your cloud database.`);
+      await signInWithPopup(auth, googleProvider);
+      setHasEnteredApp(false);
     } catch (error) {
       const code = (error as { code?: string })?.code ?? '';
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        showNotice('Sign-in was cancelled. You can continue using HarvestGuard locally.');
+        setAuthError(
+          'Sign-in window was closed before finishing. Tap "Continue with Google" whenever you are ready.'
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setAuthError(
+          'Your browser blocked the Google sign-in window. Please allow pop-ups for this site and try again.'
+        );
       } else {
-        showNotice('Could not complete Google sign-in right now. Please try again.');
+        setAuthError('Could not complete Google sign-in right now. Please try again.');
       }
     } finally {
       setAuthBusy(false);
     }
-  }, [showNotice]);
+  }, []);
 
   const handleSignOut = useCallback(async () => {
     setAuthBusy(true);
     try {
       await signOut(auth);
-      showNotice('Signed out cleanly. Switched back to local mode.');
+      setHasEnteredApp(false);
+      setActivePanel('home');
+      setAuthError(null);
+      setToastMessage(null);
     } catch {
       showNotice('Could not sign out right now. Please try again.');
     } finally {
@@ -561,6 +582,38 @@ export default function App() {
     manualWeatherPinRef.current = false;
     showNotice(`Profile saved and personalized for ${updates.name}.`);
   };
+
+  const handleSaveQuickProfile = async (updates: {
+    name: string;
+    village: string;
+    primaryCrop: MandiCropKey;
+  }) => {
+    if (!authUser) return;
+    await requireCloudReady(authUser);
+    await updateFarmerProfileInDb(authUser.uid, {
+      name: updates.name,
+      phone: cloudProfile?.phone ?? '',
+      village: updates.village,
+      farmAcres: cloudProfile?.farmAcres ?? '',
+      primaryCrop: updates.primaryCrop,
+      photoUrl: cloudProfile?.photoUrl ?? authUser.photoURL ?? '',
+      paymentId: cloudProfile?.paymentId ?? '',
+      bankLabel: cloudProfile?.bankLabel ?? '',
+    });
+    manualWeatherPinRef.current = false;
+    setIsNewFarmer(false);
+    showNotice(`Welcome, ${updates.name}! Your farm details are saved.`);
+  };
+
+  const handleEnterApp = useCallback((targetPanel?: PanelId, profileTab?: ProfileTab) => {
+    if (profileTab) {
+      setProfileInitialTab(profileTab);
+    }
+    setActivePanel(targetPanel ?? 'home');
+    setWeatherAlertOpen(false);
+    setHasEnteredApp(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   const handleUploadPhoto = (dataUrl: string) => {
     if (authUser) {
@@ -1085,27 +1138,86 @@ export default function App() {
 
   const pendingSales = activeSales.filter((s) => s.status === 'Pending');
   const pendingTotal = pendingSales.reduce((sum, s) => sum + s.amount, 0);
+  const activeBookingsCount =
+    activeStorageBookings.filter((b) => b.status !== 'Cancelled').length +
+    activeMandiLocks.filter((l) => l.status !== 'Cancelled').length +
+    activeTransportBookings.filter((t) => t.status !== 'Cancelled').length;
   const firstName = activeProfile.name.trim().split(/\s+/)[0] || 'Profile';
 
+  const quotaBanner = mapsQuotaExceeded ? (
+    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+      <span>
+        Google Maps Platform quota reached. If you are the app owner, visit{' '}
+        <a
+          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline font-semibold text-amber-950 hover:text-amber-800"
+        >
+          maps developer site
+        </a>{' '}
+        for instructions to update your account.
+      </span>
+    </div>
+  ) : null;
+
+  // Stage 0: Checking Firebase Auth session before showing Sign-In or Greeting
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#F6F4EC] text-[#172118] flex flex-col">
+        {quotaBanner}
+        <div className="flex flex-1 flex-col items-center justify-center px-4 text-center">
+          <div className="inline-flex items-center gap-2 font-serif text-2xl font-bold tracking-tight text-[#14532D]">
+            <Wheat className="h-6 w-6 text-[#B45309]" aria-hidden="true" />
+            HarvestGuard
+          </div>
+          <div className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-[#4A584C]">
+            <Loader2 className="h-4 w-4 animate-spin text-[#166534]" aria-hidden="true" />
+            <span>Preparing your farm workspace...</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Stage 1: Farmer opens app -> Sign-In / Authentication Screen
+  if (!authUser) {
+    return (
+      <>
+        {quotaBanner}
+        <AuthGate onSignIn={handleSignIn} authBusy={authBusy} authError={authError} />
+      </>
+    );
+  }
+
+  // Stage 2: Authenticated Farmer -> Dedicated Personalized Greeting Screen
+  if (!hasEnteredApp) {
+    return (
+      <>
+        {quotaBanner}
+        <FarmerGreeting
+          profile={activeProfile}
+          userEmail={authUser.email}
+          isNewFarmer={isNewFarmer}
+          liveWeather={liveWeather}
+          weatherLoading={weatherLoading}
+          pendingPaymentsCount={pendingSales.length}
+          pendingPaymentsTotal={pendingTotal}
+          activeBookingsCount={activeBookingsCount}
+          authBusy={authBusy}
+          onSaveQuickProfile={handleSaveQuickProfile}
+          onEnterApp={handleEnterApp}
+          onSignOut={handleSignOut}
+        />
+      </>
+    );
+  }
+
+  // Stage 3: Farmer enjoys all features of HarvestGuard
   return (
     <div className="min-h-screen bg-[#F6F4EC] text-[#172118] flex flex-col">
-      {mapsQuotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-          <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
-            >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
-          </span>
-        </div>
-      )}
-      {/* Clean 3-Zone Top Navigation Bar with Cloud Sign-In & Personalized Profile Trigger */}
+      {quotaBanner}
+      {/* Clean 3-Zone Top Navigation Bar with Personalized Profile Trigger */}
       <header className="border-b border-[#E3DDD0] bg-[#FAF8F2]/95 backdrop-blur-xs">
         <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 sm:gap-6 px-4 sm:px-6 py-3">
           <button
@@ -1167,19 +1279,7 @@ export default function App() {
             </button>
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {!isAuthenticated && authReady && (
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={() => void handleSignIn()}
-                className="hidden sm:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#166534] px-3.5 py-2 text-sm font-bold text-white hover:bg-[#14532D] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <LogIn className="h-4 w-4" aria-hidden="true" />
-                {authBusy ? 'Signing in...' : 'Sign In'}
-              </button>
-            )}
-
+          <div className="flex items-center shrink-0">
             <button
               type="button"
               onClick={() => openProfileWithTab('details')}

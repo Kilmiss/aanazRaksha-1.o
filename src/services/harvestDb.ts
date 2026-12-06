@@ -87,7 +87,7 @@ function makeDocId(prefix: string): string {
 export async function ensureFarmerProfile(
   uid: string,
   defaults: { name?: string | null; photoUrl?: string | null }
-): Promise<void> {
+): Promise<{ isNewFarmer: boolean }> {
   const path = `users/${uid}`;
   const ref = doc(db, 'users', uid);
   try {
@@ -109,9 +109,12 @@ export async function ensureFarmerProfile(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      return { isNewFarmer: true };
     }
+    return { isNewFarmer: false };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+    return { isNewFarmer: false };
   }
 }
 
