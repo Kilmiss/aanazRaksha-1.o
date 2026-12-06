@@ -29,9 +29,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         }
       }
     } catch {
-      if (error.message) {
-        readable = error.message;
-      }
+      // Keep generic farmer-friendly message instead of exposing raw internal errors in the UI
     }
     return { hasError: true, message: readable };
   }

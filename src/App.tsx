@@ -70,6 +70,7 @@ import { TransportPanel } from './components/TransportPanel';
 import { DryingPanel } from './components/DryingPanel';
 import { HelpPanel } from './components/HelpPanel';
 import { ProfilePanel, type ProfileTab } from './components/ProfilePanel';
+import { sanitizeImageSrc } from './utils/safeUrl';
 
 const SALES_STORAGE_KEY = 'farmerSalesRecordsV2';
 const PROFILES_STORAGE_KEY = 'harvestGuardProfiles';
@@ -369,14 +370,19 @@ export default function App() {
         village: cloudProfile?.village ?? 'Karnal, Haryana',
         farmAcres: cloudProfile?.farmAcres || '',
         primaryCrop: cloudProfile?.primaryCrop || 'wheat',
-        avatarDataUrl: localCloudAvatar || cloudProfile?.photoUrl || authUser.photoURL || null,
+        avatarDataUrl: sanitizeImageSrc(
+          localCloudAvatar || cloudProfile?.photoUrl || authUser.photoURL
+        ),
         paymentId: cloudProfile?.paymentId || '',
         bankLabel: cloudProfile?.bankLabel || '',
         transactions: cloudTransactions,
         notes: cloudNotes,
       };
     }
-    return activeGuestProfile;
+    return {
+      ...activeGuestProfile,
+      avatarDataUrl: sanitizeImageSrc(activeGuestProfile.avatarDataUrl),
+    };
   }, [
     isAuthenticated,
     authUser,

@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { MANDI_CROP_LABELS, type MandiCropKey } from '../data/harvestData';
 import { DEFAULT_WEATHER_LOCATION, geocodeLocation } from '../services/weatherApi';
+import { sanitizeExternalMapsUrl } from '../utils/safeUrl';
 
 const GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? '';
 const MAP_ATTRIBUTION_IDS = ['gmp_mcp_codeassist_v1_aistudio'];
@@ -339,7 +340,7 @@ function DealerMapContent({
               userRatingCount:
                 typeof p.userRatingCount === 'number' ? p.userRatingCount : null,
               businessStatus: p.businessStatus ? String(p.businessStatus) : null,
-              googleMapsUri: p.googleMapsURI || null,
+              googleMapsUri: sanitizeExternalMapsUrl(p.googleMapsURI),
             };
           })
           .sort((a, b) => a.distanceKm - b.distanceKm);
